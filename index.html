@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Своя игра: Цифровая грамотность</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #111827; /* bg-gray-900 */
+        }
+        .jeopardy-grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 8px;
+        }
+        .jeopardy-cell {
+            transition: all 0.3s ease;
+            transform-style: preserve-3d;
+        }
+        .jeopardy-cell.answered {
+            background-color: #374151; /* bg-gray-700 */
+            color: #4b5563; /* text-gray-600 */
+            cursor: not-allowed;
+            transform: rotateY(180deg);
+        }
+        .jeopardy-cell .front, .jeopardy-cell .back {
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .jeopardy-cell .back {
+            transform: rotateY(180deg);
+        }
+        #timer-bar {
+            transition: width 1s linear;
+        }
+        .current-turn {
+            border: 2px solid #22d3ee; /* border-cyan-400 */
+            box-shadow: 0 0 15px rgba(34, 211, 238, 0.5);
+        }
+        #results-table th, #results-table td {
+            padding: 12px 15px;
+            border: 1px solid #374151;
+        }
+        #results-table th {
+            background-color: #1f2937;
+        }
+        #results-table tbody tr:nth-child(odd) {
+            background-color: #374151;
+        }
+         #results-table tbody tr:nth-child(even) {
+            background-color: #4b5563;
+        }
+
+    </style>
+</head>
+<body class="text-white antialiased">
+
+    <!-- Модальное окно для ввода команд -->
+    <div id="setup-modal" class="fixed inset-0 bg-black bg-opacity-75 flex justify-center items-center z-50">
+        <div class="bg-gray-800 p-8 rounded-lg shadow-2xl w-full max-w-md text-center">
+            <!-- Step 1: Choose number of teams -->
+            <div id="team-count-step">
+                <h1 class="text-3xl font-bold mb-2 text-cyan-400">Своя игра</h1>
+                <h2 class="text-xl mb-6">Выберите количество команд</h2>
+                <div class="flex justify-center gap-4 mt-8">
+                    <button data-count="1" class="team-count-btn bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-2xl w-20 h-20 rounded-full transition duration-300">1</button>
+                    <button data-count="2" class="team-count-btn bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-2xl w-20 h-20 rounded-full transition duration-300">2</button>
+                    <button data-count="3" class="team-count-btn bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-2xl w-20 h-20 rounded-full transition duration-300">3</button>
+                </div>
+            </div>
+            <!-- Step 2: Enter team names -->
+            <div id="team-names-step" class="hidden">
+                <h1 class="text-3xl font-bold mb-2 text-cyan-400">Своя игра</h1>
+                <h2 class="text-xl mb-6">Введите названия команд</h2>
+                <div id="team-name-inputs" class="space-y-4 mt-6">
+                    <!-- Inputs will be generated here -->
+                </div>
+                <button id="start-game-btn" class="mt-8 w-full bg-cyan-500 hover:bg-cyan-600 text-gray-900 font-bold py-3 px-4 rounded-md transition duration-300">Начать игру!</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Основной контейнер игры -->
+    <div id="game-container" class="hidden container mx-auto p-4 md:p-8">
+        <div class="flex justify-between items-center mb-4">
+             <h1 id="round-indicator" class="text-3xl font-bold text-cyan-400"></h1>
+             <button id="end-game-early-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-md transition duration-300">Завершить игру</button>
+        </div>
+        <!-- Счета команд -->
+        <div id="scoreboard" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6 text-center">
+        </div>
+        <!-- Игровое поле -->
+        <div id="game-board" class="jeopardy-grid">
+        </div>
+    </div>
+
+    <!-- Модальное окно вопроса -->
+    <div id="question-modal" class="hidden fixed inset-0 bg-black bg-opacity-90 flex justify-center items-center z-50 p-4">
+        <div class="bg-gray-800 p-8 rounded-lg shadow-2xl w-full max-w-3xl text-center relative">
+            <!-- Таймер -->
+            <div class="w-full bg-gray-600 rounded-full h-2.5 mb-4">
+                <div id="timer-bar" class="bg-cyan-400 h-2.5 rounded-full" style="width: 100%"></div>
+            </div>
+            <p id="timer-text" class="text-2xl font-bold text-cyan-400 mb-2">20</p>
+            <p id="turn-indicator" class="text-xl font-semibold text-yellow-400 mb-4"></p>
+            <h2 id="question-category" class="text-2xl font-semibold text-gray-400 mb-4"></h2>
+            <p id="question-text" class="text-3xl md:text-4xl font-light mb-8 min-h-[150px] flex items-center justify-center"></p>
+            <div id="in-question-buttons">
+                <button id="show-answer-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg transition duration-300">Показать ответ</button>
+            </div>
+             <div id="answer-reveal-buttons" class="hidden flex flex-wrap justify-center items-center gap-4">
+                 <p class="w-full text-lg mb-2">Ответ верный?</p>
+                 <div class="flex gap-4">
+                    <button id="correct-btn" class="bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-6 rounded-lg transition duration-300">Верно</button>
+                    <button id="incorrect-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-6 rounded-lg transition duration-300">Неверно</button>
+                 </div>
+            </div>
+        </div>
+    </div>
+
+     <!-- Модальное окно победителя -->
+    <div id="winner-modal" class="hidden fixed inset-0 bg-black bg-opacity-75 flex justify-center items-center z-50 p-4">
+        <div class="bg-gray-800 p-8 rounded-lg shadow-2xl w-full max-w-2xl text-center">
+            <h1 class="text-3xl font-bold mb-6 text-cyan-400">Результаты игры</h1>
+            <div id="results-container" class="w-full"></div>
+            <button id="play-again-btn" class="mt-8 w-full bg-cyan-500 hover:bg-cyan-600 text-gray-900 font-bold py-3 px-4 rounded-md transition duration-300">Сыграть ещё раз</button>
+        </div>
+    </div>
+    
+    <!-- Инфо-модальное окно (для модификаторов и смены раунда) -->
+    <div id="info-modal" class="hidden fixed inset-0 bg-black bg-opacity-75 flex justify-center items-center z-50 p-4">
+        <div class="bg-gray-800 p-8 rounded-lg shadow-2xl w-full max-w-md text-center">
+            <h1 id="info-modal-title" class="text-3xl font-bold mb-4 text-cyan-400"></h1>
+            <p id="info-modal-text" class="text-xl mb-8"></p>
+            <button id="info-modal-close-btn" class="mt-4 w-full bg-cyan-500 hover:bg-cyan-600 text-gray-900 font-bold py-3 px-4 rounded-md transition duration-300">OK</button>
+        </div>
+    </div>
+
+
+<script>
+const gameData = {
+    round1: [
+        { category: "Компьютерные сети", questions: [
+            { points: 100, question: "Уникальный числовой адрес устройства в компьютерной сети.", answer: "IP-адрес" },
+            { points: 200, question: "Основной протокол, используемый для передачи веб-страниц.", answer: "HTTP/HTTPS" },
+            { points: 300, question: "Эта система преобразует доменные имена в IP-адреса.", answer: "DNS" },
+            { points: 400, type: 'modifier', modifier: 'bonus', value: 300, question: 'Счастливый случай!'},
+            { points: 500, question: "Физический адрес сетевого адаптера, уникальный для каждого устройства.", answer: "MAC-адрес" }
+        ]},
+        { category: "Всё о веб-сайтах", questions: [
+            { points: 100, question: "Разница между веб-сайтом и веб-страницей?", answer: "Сайт - коллекция страниц" },
+            { points: 200, question: "Язык разметки для создания структуры веб-страниц.", answer: "HTML" },
+            { points: 300, question: "Технология, отвечающая за внешний вид веб-страниц.", answer: "CSS" },
+            { points: 400, question: "Страница, содержимое которой может меняться 'на лету'.", answer: "Динамическая" },
+            { points: 500, question: "Небольшие текстовые файлы, которые сайты сохраняют на вашем ПК.", answer: "Cookie" }
+        ]},
+        { category: "Жизнь в сети", questions: [
+            { points: 100, question: "Примеры интернет-сервисов для общения (2-3).", answer: "Мессенджеры, соцсети" },
+            { points: 200, question: "Сервис для хранения файлов в интернете.", answer: "Облачное хранилище" },
+            { points: 300, question: "Два основных вида программного обеспечения.", answer: "Системное и прикладное" },
+            { points: 400, question: "Покупка и продажа товаров через интернет.", answer: "Электронная коммерция" },
+            { points: 500, question: "Управление банковским счетом через интернет.", answer: "Интернет-банкинг" }
+        ]},
+        { category: "Сетевой этикет", questions: [
+            { points: 100, question: "Агрессивный обмен сообщениями в сети.", answer: "Флейм" },
+            { points: 200, question: "Что означает текст, написанный ЗАГЛАВНЫМИ БУКВАМИ?", answer: "Крик" },
+            { points: 300, question: "Провокационные сообщения для вызова конфликтов.", answer: "Троллинг" },
+            { points: 400, question: "Распространение ложной информации.", answer: "Фейк" },
+            { points: 500, question: "Правило хорошего тона: прежде чем задать вопрос, нужно...", answer: "Поискать ответ" }
+        ]},
+        { category: "Электронное государство", questions: [
+            { points: 100, question: "Единый портал госуслуг в России?", answer: "Госуслуги" },
+            { points: 200, question: "Крупный российский образовательный онлайн-ресурс.", answer: "Учи.ру, и др." },
+            { points: 300, question: "Электронный аналог собственноручной подписи.", answer: "ЭЦП" },
+            { points: 400, type: 'modifier', modifier: 'penalty', value: 400, question: 'Неудача!'},
+            { points: 500, question: "Главное преимущество электронных госуслуг.", answer: "Экономия времени" }
+        ]},
+        { category: "Информационная безопасность", questions: [
+            { points: 100, question: "Зачем нужен пароль?", answer: "Для защиты данных" },
+            { points: 200, question: "Вид мошенничества для получения логинов и паролей.", answer: "Фишинг" },
+            { points: 300, question: "Два признака надежного пароля.", answer: "Длина, разные символы" },
+            { points: 400, question: "Программа для удаления вредоносных программ.", answer: "Антивирус" },
+            { points: 500, question: "Аутентификация, требующая пароль и код из СМС.", answer: "Двухфакторная" }
+        ]}
+    ],
+    round2: [
+        { category: "Сети и Протоколы", questions: [
+            { points: 200, question: "Какой протокол используется для отправки электронной почты?", answer: "SMTP" },
+            { points: 400, question: "Что делает сетевая команда 'ping'?", answer: "Проверяет доступность узла в сети" },
+            { points: 600, question: "Программный или аппаратный комплекс, который защищает локальную сеть от внешних угроз.", answer: "Брандмауэр / Файрвол" },
+            { points: 800, question: "Что такое 'трафик' в контексте сетей?", answer: "Объём информации, передаваемой по сети" },
+            { points: 1000, question: "Как называется технология беспроводной локальной сети?", answer: "Wi-Fi" }
+        ]},
+        { category: "Веб-разработка", questions: [
+            { points: 200, question: "Как расшифровывается URL?", answer: "Uniform Resource Locator (Единый указатель ресурса)" },
+            { points: 400, question: "Какой HTML-тег используется для создания самой большой надписи (заголовка)?", answer: "<h1>" },
+            { points: 600, type: 'modifier', modifier: 'swap', question: 'Рокировка!'},
+            { points: 800, question: "Что такое 'хостинг'?", answer: "Услуга по размещению сайта в сети" },
+            { points: 1000, question: "Что такое гиперссылка?", answer: "Элемент, ссылающийся на другой документ или ресурс" }
+        ]},
+        { category: "Виды ПО", questions: [
+            { points: 200, question: "Приведите пример операционной системы.", answer: "Windows, Linux, macOS" },
+            { points: 400, question: "Какой тип программного обеспечения предназначен для выполнения конкретных задач пользователя (например, текстовый редактор)?", answer: "Прикладное ПО" },
+            { points: 600, question: "Что такое 'драйвер'?", answer: "Программа для управления устройством компьютера" },
+            { points: 800, question: "Назовите пример антивирусной программы.", answer: "Антивирус Касперского, Dr.Web" },
+            { points: 1000, question: "Программное обеспечение с открытым исходным кодом - что это значит?", answer: "Код доступен для просмотра и изменения" }
+        ]},
+        { category: "Цифровая гигиена", questions: [
+            { points: 200, question: "Совокупность информации о пользователе, доступной в сети.", answer: "Цифровой след / репутация" },
+            { points: 400, question: "Массовая рассылка коммерческой и иной рекламы или иных видов сообщений.", answer: "Спам" },
+            { points: 600, question: "Почему не рекомендуется использовать открытые Wi-Fi сети для передачи важных данных?", answer: "Риск перехвата данных" },
+            { points: 800, question: "Что такое 'резервное копирование' и зачем оно нужно?", answer: "Создание копии данных для восстановления" },
+            { points: 1000, question: "Что такое 'цифровой этикет'?", answer: "Правила поведения и общения в сети" }
+        ]},
+        { category: "Цифровые сервисы", questions: [
+            { points: 200, question: "Назовите пример любого облачного хранилища.", answer: "Яндекс.Диск, Google Drive" },
+            { points: 400, question: "Какой документ можно получить в электронном виде через Госуслуги?", answer: "Паспорт, права и т.д." },
+            { points: 600, question: "Что такое 'дистанционное обучение'?", answer: "Обучение на расстоянии с помощью интернета" },
+            { points: 800, type: 'modifier', modifier: 'everyone_gets', value: 500, question: 'Общий приз!'},
+            { points: 1000, question: "Что такое 'электронная очередь'?", answer: "Система управления потоками посетителей" }
+        ]},
+        { category: "Кибербезопасность", questions: [
+            { points: 200, question: "Как называется вредоносная программа, способная к самостоятельному распространению?", answer: "Компьютерный вирус / червь" },
+            { points: 400, question: "Атака, цель которой - сделать онлайн-сервис недоступным для пользователей.", answer: "DDoS-атака" },
+            { points: 600, question: "Что такое 'социальная инженерия' в контексте кибербезопасности?", answer: "Психологическая манипуляция людьми" },
+            { points: 800, question: "Метод взлома пароля путем перебора всех возможных комбинаций.", answer: "Брутфорс (Brute force)" },
+            { points: 1000, question: "Процесс преобразования информации в шифр для защиты от несанкционированного доступа.", answer: "Шифрование" }
+        ]}
+    ]
+};
+
+// Состояние игры
+let teams = [];
+let answeredQuestionsInRound = 0;
+let totalQuestionsInRound;
+let timerInterval;
+let currentPlayerIndex = 0;
+let currentQuestion = null;
+let teamCount = 0;
+let currentRound = 1;
+
+// Элементы DOM
+const setupModal = document.getElementById('setup-modal');
+const teamCountStep = document.getElementById('team-count-step');
+const teamNamesStep = document.getElementById('team-names-step');
+const teamNameInputs = document.getElementById('team-name-inputs');
+const startGameBtn = document.getElementById('start-game-btn');
+const gameContainer = document.getElementById('game-container');
+const roundIndicator = document.getElementById('round-indicator');
+const scoreboard = document.getElementById('scoreboard');
+const gameBoard = document.getElementById('game-board');
+const questionModal = document.getElementById('question-modal');
+const questionCategory = document.getElementById('question-category');
+const questionText = document.getElementById('question-text');
+const timerText = document.getElementById('timer-text');
+const timerBar = document.getElementById('timer-bar');
+const turnIndicator = document.getElementById('turn-indicator');
+const inQuestionButtons = document.getElementById('in-question-buttons');
+const showAnswerBtn = document.getElementById('show-answer-btn');
+const answerRevealButtons = document.getElementById('answer-reveal-buttons');
+const correctBtn = document.getElementById('correct-btn');
+const incorrectBtn = document.getElementById('incorrect-btn');
+const winnerModal = document.getElementById('winner-modal');
+const resultsContainer = document.getElementById('results-container');
+const playAgainBtn = document.getElementById('play-again-btn');
+const endGameEarlyBtn = document.getElementById('end-game-early-btn');
+const infoModal = document.getElementById('info-modal');
+const infoModalTitle = document.getElementById('info-modal-title');
+const infoModalText = document.getElementById('info-modal-text');
+const infoModalCloseBtn = document.getElementById('info-modal-close-btn');
+
+// --- Функции настройки игры ---
+function showTeamNameStep(count) {
+    teamCount = count;
+    teamCountStep.classList.add('hidden');
+    teamNameInputs.innerHTML = '';
+    for (let i = 1; i <= count; i++) {
+        teamNameInputs.innerHTML += `<input type="text" id="team${i}-name" placeholder="Название команды ${i}" class="w-full bg-gray-700 text-white p-3 rounded-md border border-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500">`;
+    }
+    teamNamesStep.classList.remove('hidden');
+}
+
+function initializeGame() {
+    teams = [];
+    for (let i = 1; i <= teamCount; i++) {
+        const teamName = document.getElementById(`team${i}-name`).value.trim() || `Команда ${i}`;
+        teams.push({ name: teamName, score: 0, answeredCount: 0, correctCount: 0 });
+    }
+
+    if (teams.length === 0) return;
+    
+    currentRound = 1;
+    answeredQuestionsInRound = 0;
+    currentPlayerIndex = 0;
+    setupModal.classList.add('hidden');
+    gameContainer.classList.remove('hidden');
+    winnerModal.classList.add('hidden');
+
+    scoreboard.className = `grid grid-cols-1 md:grid-cols-${teams.length} gap-4 mb-6 text-center`;
+
+    renderScoreboard();
+    startRound(1);
+}
+
+function startRound(roundNum) {
+    currentRound = roundNum;
+    answeredQuestionsInRound = 0;
+    roundIndicator.innerText = `Раунд ${roundNum}`;
+    const roundData = gameData[`round${roundNum}`];
+    totalQuestionsInRound = roundData.reduce((acc, cat) => acc + cat.questions.length, 0);
+    renderGameBoard(roundData);
+}
+
+// --- Функции рендеринга ---
+function renderScoreboard() {
+    scoreboard.innerHTML = '';
+    teams.forEach((team, index) => {
+        const teamDiv = document.createElement('div');
+        teamDiv.id = `team-score-${index}`;
+        teamDiv.className = 'bg-gray-800 p-4 rounded-lg shadow-md transition-all duration-300';
+        teamDiv.innerHTML = `
+            <h2 class="text-xl md:text-2xl font-semibold truncate">${team.name}</h2>
+            <p class="text-3xl md:text-4xl font-bold text-cyan-400">${team.score}</p>
+        `;
+        scoreboard.appendChild(teamDiv);
+    });
+    updateTurnIndicator();
+}
+
+function updateTurnIndicator() {
+    document.querySelectorAll('[id^="team-score-"]').forEach((el, index) => {
+        if (index === currentPlayerIndex) {
+            el.classList.add('current-turn');
+        } else {
+            el.classList.remove('current-turn');
+        }
+    });
+    if (!questionModal.classList.contains('hidden')) {
+       turnIndicator.innerText = `Отвечает: ${teams[currentPlayerIndex].name}`;
+    }
+}
+
+function renderGameBoard(roundData) {
+    gameBoard.innerHTML = '';
+    roundData.forEach(cat => {
+        const categoryCell = document.createElement('div');
+        categoryCell.className = 'jeopardy-cell bg-gray-800 text-cyan-400 font-bold text-sm md:text-base p-4 flex justify-center items-center text-center rounded-lg h-24';
+        categoryCell.innerText = cat.category;
+        gameBoard.appendChild(categoryCell);
+    });
+    for (let i = 0; i < roundData[0].questions.length; i++) {
+        for (let j = 0; j < roundData.length; j++) {
+            const questionData = roundData[j].questions[i];
+            const cell = document.createElement('div');
+            cell.className = `jeopardy-cell relative bg-cyan-600 hover:bg-cyan-500 cursor-pointer font-bold text-2xl md:text-4xl p-4 flex justify-center items-center text-center rounded-lg h-24`;
+            cell.dataset.categoryIndex = j;
+            cell.dataset.questionIndex = i;
+            cell.innerHTML = `<div class="front">${questionData.points}</div><div class="back"></div>`;
+            cell.addEventListener('click', handleCellClick);
+            gameBoard.appendChild(cell);
+        }
+    }
+}
+
+// --- Функции логики игры ---
+function handleCellClick(event) {
+    const cell = event.currentTarget;
+    if (cell.classList.contains('answered')) return;
+    
+    cell.classList.add('answered');
+    answeredQuestionsInRound++;
+
+    const catIndex = cell.dataset.categoryIndex;
+    const qIndex = cell.dataset.questionIndex;
+    const roundData = gameData[`round${currentRound}`];
+    const category = roundData[catIndex];
+    currentQuestion = category.questions[qIndex];
+
+    if (currentQuestion.type === 'modifier') {
+        applyModifier(currentQuestion);
+    } else {
+        showQuestion(category.category, currentQuestion);
+    }
+}
+
+function applyModifier(modifier) {
+    let title = modifier.question;
+    let text = '';
+
+    switch (modifier.modifier) {
+        case 'bonus':
+            teams[currentPlayerIndex].score += modifier.value;
+            text = `${teams[currentPlayerIndex].name} получает бонус +${modifier.value} очков!`;
+            break;
+        case 'penalty':
+            teams[currentPlayerIndex].score -= modifier.value;
+            text = `${teams[currentPlayerIndex].name} теряет ${modifier.value} очков!`;
+            break;
+        case 'swap':
+            if (teams.length > 1) {
+                let teamA_idx = Math.floor(Math.random() * teams.length);
+                let teamB_idx;
+                do {
+                    teamB_idx = Math.floor(Math.random() * teams.length);
+                } while (teamA_idx === teamB_idx);
+                const scoreA = teams[teamA_idx].score;
+                teams[teamA_idx].score = teams[teamB_idx].score;
+                teams[teamB_idx].score = scoreA;
+                text = `Команды "${teams[teamA_idx].name}" и "${teams[teamB_idx].name}" поменялись очками!`;
+            } else { text = `Не с кем меняться очками!`; }
+            break;
+        case 'everyone_gets':
+             teams.forEach(team => team.score += modifier.value);
+             text = `Все команды получают +${modifier.value} очков!`;
+             break;
+    }
+    renderScoreboard();
+    showInfoModal(title, text);
+}
+
+function showQuestion(category, question) {
+    questionCategory.innerText = category;
+    questionText.innerText = question.question;
+    turnIndicator.innerText = `Отвечает: ${teams[currentPlayerIndex].name}`;
+    inQuestionButtons.classList.remove('hidden');
+    answerRevealButtons.classList.add('hidden');
+    questionModal.classList.remove('hidden');
+    startTimer();
+}
+
+function startTimer() {
+    let timeLeft = 20;
+    timerText.innerText = timeLeft;
+    timerBar.style.width = '100%';
+    timerBar.className = 'bg-cyan-400 h-2.5 rounded-full';
+
+    timerInterval = setInterval(() => {
+        timeLeft--;
+        timerText.innerText = timeLeft;
+        const widthPercentage = (timeLeft / 20) * 100;
+        timerBar.style.width = `${widthPercentage}%`;
+        if (timeLeft < 10) timerBar.classList.add('bg-yellow-500');
+        if (timeLeft < 5) timerBar.classList.add('bg-red-500');
+        if (timeLeft <= 0) {
+            revealAnswer(true); 
+        }
+    }, 1000);
+}
+
+function revealAnswer(isTimeout = false) {
+    clearInterval(timerInterval);
+    if (isTimeout) {
+        timerText.innerText = 'Время вышло!';
+    }
+    questionText.innerText = `Правильный ответ: ${currentQuestion.answer}`;
+    inQuestionButtons.classList.add('hidden');
+    answerRevealButtons.classList.remove('hidden');
+}
+
+function handleAnswer(isCorrect) {
+    clearInterval(timerInterval);
+    const team = teams[currentPlayerIndex];
+    team.answeredCount++;
+    if (isCorrect) {
+        team.correctCount++;
+        team.score += currentQuestion.points;
+    } else {
+        team.score -= currentQuestion.points;
+    }
+    renderScoreboard();
+    hideQuestion();
+}
+
+function nextTurn() {
+    currentPlayerIndex = (currentPlayerIndex + 1) % teams.length;
+    updateTurnIndicator();
+}
+
+function hideQuestion() {
+    questionModal.classList.add('hidden');
+    nextTurn();
+    checkRoundEnd();
+}
+
+function checkRoundEnd() {
+    if (answeredQuestionsInRound >= totalQuestionsInRound) {
+        if (currentRound === 1) {
+            showInfoModal('Раунд 1 окончен!', 'Приготовьтесь ко второму раунду!', () => startRound(2));
+        } else {
+            endGame();
+        }
+    }
+}
+
+function endGame() {
+    teams.sort((a, b) => b.score - a.score);
+
+    let tableHTML = `
+        <table id="results-table" class="w-full text-left border-collapse">
+            <thead>
+                <tr>
+                    <th class="text-lg">Место</th>
+                    <th class="text-lg">Команда</th>
+                    <th class="text-lg">Итоговый счет</th>
+                    <th class="text-lg">Статистика ответов</th>
+                </tr>
+            </thead>
+            <tbody>
+    `;
+    teams.forEach((team, index) => {
+        tableHTML += `
+            <tr>
+                <td class="text-xl font-bold">${index + 1}</td>
+                <td class="text-xl">${team.name}</td>
+                <td class="text-xl font-bold">${team.score}</td>
+                <td class="text-xl">${team.correctCount} из ${team.answeredCount}</td>
+            </tr>
+        `;
+    });
+    tableHTML += `</tbody></table>`;
+    
+    resultsContainer.innerHTML = tableHTML;
+    winnerModal.classList.remove('hidden');
+}
+
+function showInfoModal(title, text, callback = null) {
+    infoModalTitle.innerText = title;
+    infoModalText.innerText = text;
+    infoModal.classList.remove('hidden');
+    
+    infoModalCloseBtn.onclick = () => {
+        infoModal.classList.add('hidden');
+        if (callback) {
+            callback();
+        } else {
+            nextTurn();
+            checkRoundEnd();
+        }
+    };
+}
+
+// --- Event Listeners ---
+document.querySelectorAll('.team-count-btn').forEach(button => {
+    button.addEventListener('click', (e) => showTeamNameStep(parseInt(e.currentTarget.dataset.count)));
+});
+
+startGameBtn.addEventListener('click', initializeGame);
+showAnswerBtn.addEventListener('click', () => revealAnswer(false));
+correctBtn.addEventListener('click', () => handleAnswer(true));
+incorrectBtn.addEventListener('click', () => handleAnswer(false));
+endGameEarlyBtn.addEventListener('click', endGame);
+
+playAgainBtn.addEventListener('click', () => {
+    winnerModal.classList.add('hidden');
+    teamNamesStep.classList.add('hidden');
+    teamCountStep.classList.remove('hidden');
+});
+
+</script>
+</body>
+</html>
+
